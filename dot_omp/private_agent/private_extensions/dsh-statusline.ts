@@ -40,7 +40,8 @@ export interface FooterSnapshot {
 }
 
 let currentCtx: ExtensionContext | undefined;
-let registered = false;
+let mounted = false;
+let timerInstalled = false;
 let widgetUi: ExtensionUiHost | undefined;
 let lastSignature: string | undefined;
 
@@ -261,6 +262,9 @@ function buildSnapshot(pi: ExtensionAPI, ctx: ExtensionContext): FooterSnapshot 
 // ── extension ─────────────────────────────────────────────────────────────
 
 function mount(pi: ExtensionAPI, ctx: ExtensionContext): void {
+	// A replaced widget gets a fresh host; drop the stale one until it renders again.
+	widgetUi = undefined;
+	lastSignature = undefined;
 	ctx.ui.setWidget(
 		WIDGET_KEY,
 		(ui, theme) => {
@@ -283,17 +287,22 @@ function refresh(pi: ExtensionAPI): void {
 	widgetUi.requestRender();
 }
 
-function ensure(pi: ExtensionAPI, ctx: ExtensionContext): void {
+function ensure(pi: ExtensionAPI, ctx: ExtensionContext, remount = false): void {
 	if (ctx.agent.kind !== "main") return;
 	currentCtx = ctx;
-	if (registered) return;
-	registered = true;
+	if (!timerInstalled) {
+		timerInstalled = true;
+		ctx.setInterval(() => refresh(pi), REFRESH_MS);
+	}
+	if (mounted && !remount) return;
+	mounted = true;
 	mount(pi, ctx);
-	ctx.setInterval(() => refresh(pi), REFRESH_MS);
 }
 
 export default function dshStatusline(pi: ExtensionAPI): void {
 	pi.on("session_start", (_event, ctx) => ensure(pi, ctx));
-	pi.on("session_switch", (_event, ctx) => ensure(pi, ctx));
+	// Extension widgets are scoped to a conversation (omp 19.4.10): a new or resumed
+	// conversation clears them, so register the footer again on the incoming switch.
+	pi.on("session_switch", (_event, ctx) => ensure(pi, ctx, true));
 	pi.on("turn_end", (_event, ctx) => ensure(pi, ctx));
 }
