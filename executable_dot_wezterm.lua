@@ -48,7 +48,7 @@ config.color_schemes = {
 
 config.color_scheme = "moondust"
 
-config.enable_kitty_keyboard = true
+config.enable_kitty_keyboard = false
 
 config.keys = {
 	{
