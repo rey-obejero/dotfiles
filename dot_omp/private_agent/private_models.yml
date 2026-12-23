@@ -5,8 +5,14 @@
 # not. /chat/completions serves the same model today (verified 2026-11-18).
 # Remove this override once omp emits `type: "message"` on every Responses
 # input item, or the catalog moves the id off the Responses route.
+#
+# Kimi-K3.1-Pro is likewise routed to /responses, which rejects it with
+# "Model ... is not available on this endpoint. Call it on
+# /provider/v1/chat/completions instead." Use chat/completions for it too.
 providers:
   commandcode:
     modelOverrides:
       zai-org/GLM-5.3:
+        api: openai-completions
+      moonshotai/Kimi-K3.1-Pro:
         api: openai-completions
