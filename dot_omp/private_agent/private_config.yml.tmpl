@@ -46,12 +46,23 @@ personality: friendly
 tools:
   approvalMode: write
 display:
-  showTokenUsage: true
+  usage:
+    items:
+      - turn.time
+      - turn.tokens
+      - turn.cost
+      - request.stamp
+      - request.input
+      - request.output
+      - request.cache
+      - request.ttft
+      - request.rate
 secrets:
-  enabled: true
+  enabled: on
 compaction:
   thresholdPercent: 70
 update:
   auto: false
 browser:
   relay: true
+disabledExtensions: []
