@@ -8,32 +8,40 @@
 #   - opencode_model        -> default model for every agent in opencode.jsonc
 #   - opencode_model_plan   -> optional override for the plan agent
 #   - opencode_model_build  -> optional override for the build agent
-#   - opencode_model_general-> optional override for the general agent
-#   - opencode_model_explore-> optional override for the explore agent
-#   - opencode_model_scout  -> optional override for the scout agent
-#   - omp_model_default     -> default OMP model for normal turns
-#   - omp_model_slow        -> slow OMP model
+#   - omp_model_default     -> default/Standard OMP model
+#   - omp_model_slow        -> slow/Heavy OMP model
+#   - omp_model_smol        -> fast/smol/Light OMP model
+#   - omp_model_design      -> Design role OMP model
+#   - omp_model_review      -> Review role OMP model
 #   - omp_default_model_fallback -> default role retry fallback model
 #   - omp_slow_model_fallback    -> slow role retry fallback model
-#   - jdtls_path            -> absolute path to your eclipse.jdt.ls clone
+#   - omp_smol_model_fallback    -> fast role retry fallback model
+#   - jdtls_auto            -> auto-download jdtls (Y/n)
+#   - jdtls_path            -> manual absolute path to your eclipse.jdt.ls clone
 
 [data]
 
-opencode_model = "opencode/deepseek-v4-flash-free"
-# opencode_model_plan = "opencode/deepseek-v4-flash-free"
-# opencode_model_build = "opencode/deepseek-v4-flash-free"
-# opencode_model_general = "opencode/deepseek-v4-flash-free"
-# opencode_model_explore = "opencode/deepseek-v4-flash-free"
-# opencode_model_scout = "opencode/deepseek-v4-flash-free"
+# Leave blank to render the `unset` sentinel (visible failure on direct use).
+opencode_model = ""
+# opencode_model_plan = ""
+# opencode_model_build = ""
 
 # OMP model selectors. Each value is a full selector; append `:thinking`
 # (off|minimal|low|medium|high|xhigh|max|auto) to pin the thinking level.
-omp_model_default = "commandcode/deepseek/deepseek-v4.1-flash:low"
-omp_model_slow = "commandcode/deepseek/deepseek-v4.1-flash:high"
-omp_default_model_fallback = "commandcode/z-ai/glm-5.3-flash"
-omp_slow_model_fallback = "commandcode/z-ai/glm-5.3-flash"
+# Blank renders the `unset` sentinel rather than silently falling back.
+omp_model_default = ""
+omp_model_slow = ""
+omp_model_smol = ""
+omp_model_design = ""
+omp_model_review = ""
+omp_default_model_fallback = ""
+omp_slow_model_fallback = ""
+omp_smol_model_fallback = ""
 
-# No default is assumed. Point this at wherever you cloned eclipse.jdt.ls.
+# Prompted as a boolean (default true). true -> auto mode, jdtls is downloaded
+# to ~/.local/share/jdtls/current; false -> manual mode, prompts for jdtls_path.
+jdtls_auto = true
+# No default is assumed. Point this at wherever you cloned eclipse.jdtls.
 jdtls_path = "/home/youruser/Software/Source/github.com/eclipse-jdtls/eclipse.jdt.ls"
 
 [edit]
