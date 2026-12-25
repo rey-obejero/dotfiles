@@ -2,6 +2,17 @@ modelRoles:
   default: "{{ .omp_model_default }}"
   slow: "{{ .omp_model_slow }}"
   smol: "{{ .omp_model_smol }}"
+  Light: "{{ .omp_model_smol }}"
+  Standard: "{{ .omp_model_default }}"
+  Heavy: "{{ .omp_model_slow }}"
+  Design: "{{ .omp_model_design }}"
+  Review: "{{ .omp_model_review }}"
+cycleOrder:
+  - Light
+  - Standard
+  - Heavy
+  - Design
+  - Review
 prewalk:
   enabled: false
 advisor:

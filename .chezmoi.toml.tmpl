@@ -24,6 +24,12 @@ omp_model_slow = "{{ promptStringOnce . "omp_model_slow" "Slow/plan OMP model (f
 # Fast model for lightweight work (title, commit, memory, ...).
 omp_model_smol = "{{ promptStringOnce . "omp_model_smol" "Fast (smol) OMP model (full selector)?" "commandcode/deepseek/deepseek-v4.1-flash:low" }}"
 
+# UI-design specialist model.
+omp_model_design = "{{ promptStringOnce . "omp_model_design" "Design OMP model (full selector)?" "commandcode/minimax/minimax-m4" }}"
+
+# Review model for adversarial review/audit passes.
+omp_model_review = "{{ promptStringOnce . "omp_model_review" "Review OMP model (full selector)?" "commandcode/deepseek/deepseek-v4.1-flash:max" }}"
+
 # Fallback models, tried when a role's model fails. Leave empty to disable
 # fallbacks for that role (rendered as an empty chain, not an empty entry).
 omp_default_model_fallback = "{{ promptStringOnce . "omp_default_model_fallback" "Default role fallback model? (empty = no fallback)" "" }}"
