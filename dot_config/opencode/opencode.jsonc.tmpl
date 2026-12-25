@@ -5,8 +5,8 @@
 
   "shell": "zsh", // Preferred terminal shell for command executions
 
-  {{- $global := .opencode_model | default "deepseek/deepseek-flash" }}
-  "model": "{{ $global }}", // Global default model fallback
+  {{- $global := .opencode_model | default "unset" }}
+  "model": "{{ $global }}", // Global default model (unset sentinel when unconfigured)
 
   "default_agent": "plan", // New sessions start in the read-only plan agent
 

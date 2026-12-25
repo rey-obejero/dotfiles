@@ -1,12 +1,12 @@
 modelRoles:
-  default: "{{ .omp_model_default }}"
-  slow: "{{ .omp_model_slow }}"
-  smol: "{{ .omp_model_smol }}"
-  Light: "{{ .omp_model_smol }}"
-  Standard: "{{ .omp_model_default }}"
-  Heavy: "{{ .omp_model_slow }}"
-  Design: "{{ .omp_model_design }}"
-  Review: "{{ .omp_model_review }}"
+  default: "{{ .omp_model_default | default "unset" }}"
+  slow: "{{ .omp_model_slow | default "unset" }}"
+  smol: "{{ .omp_model_smol | default "unset" }}"
+  Light: "{{ .omp_model_smol | default "unset" }}"
+  Standard: "{{ .omp_model_default | default "unset" }}"
+  Heavy: "{{ .omp_model_slow | default "unset" }}"
+  Design: "{{ .omp_model_design | default "unset" }}"
+  Review: "{{ .omp_model_review | default "unset" }}"
 cycleOrder:
   - Light
   - Standard

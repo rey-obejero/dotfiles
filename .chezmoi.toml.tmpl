@@ -8,27 +8,28 @@
 
 [data]
 
-# Default OpenCode model for all agents.
-opencode_model = "{{ promptStringOnce . "opencode_model" "Default OpenCode model?" "opencode/deepseek-v4-flash-free" }}"
+# Default OpenCode model for all agents. Leave empty to render the `unset`
+# sentinel rather than silently choosing a fallback.
+opencode_model = "{{ promptStringOnce . "opencode_model" "Default OpenCode model? (empty = unset)" "" }}"
 
 # Optional per-agent overrides. Leave empty to inherit opencode_model.
 opencode_model_plan = "{{ promptStringOnce . "opencode_model_plan" "Model for the plan agent? (empty = default)" "" }}"
 opencode_model_build = "{{ promptStringOnce . "opencode_model_build" "Model for the build agent? (empty = default)" "" }}"
 
 # Default OMP model for normal turns.
-omp_model_default = "{{ promptStringOnce . "omp_model_default" "Default OMP model (full selector)?" "commandcode/deepseek/deepseek-v4.1-flash:high" }}"
+omp_model_default = "{{ promptStringOnce . "omp_model_default" "Default OMP model (full selector, empty = unset)?" "" }}"
 
 # Slow/plan model.
-omp_model_slow = "{{ promptStringOnce . "omp_model_slow" "Slow/plan OMP model (full selector)?" "commandcode/zai-org/GLM-5.3:high" }}"
+omp_model_slow = "{{ promptStringOnce . "omp_model_slow" "Slow/plan OMP model (full selector, empty = unset)?" "" }}"
 
 # Fast model for lightweight work (title, commit, memory, ...).
-omp_model_smol = "{{ promptStringOnce . "omp_model_smol" "Fast (smol) OMP model (full selector)?" "commandcode/deepseek/deepseek-v4.1-flash:low" }}"
+omp_model_smol = "{{ promptStringOnce . "omp_model_smol" "Fast (smol) OMP model (full selector, empty = unset)?" "" }}"
 
 # UI-design specialist model.
-omp_model_design = "{{ promptStringOnce . "omp_model_design" "Design OMP model (full selector)?" "commandcode/minimax/minimax-m4" }}"
+omp_model_design = "{{ promptStringOnce . "omp_model_design" "Design OMP model (full selector, empty = unset)?" "" }}"
 
 # Review model for adversarial review/audit passes.
-omp_model_review = "{{ promptStringOnce . "omp_model_review" "Review OMP model (full selector)?" "commandcode/deepseek/deepseek-v4.1-flash:max" }}"
+omp_model_review = "{{ promptStringOnce . "omp_model_review" "Review OMP model (full selector, empty = unset)?" "" }}"
 
 # Fallback models, tried when a role's model fails. Leave empty to disable
 # fallbacks for that role (rendered as an empty chain, not an empty entry).
