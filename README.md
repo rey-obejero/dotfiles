@@ -108,15 +108,13 @@ When `jdtls_auto=true`, the template writes `jdtls_mode = "auto"` and `jdtls_pat
 
 Model values use the form `provider/model-id`, optionally followed by `:thinking` to pin a reasoning level. Supported thinking levels depend on the model; the accepted set is `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, and `auto`.
 
-Current examples from this machine:
+Examples:
 
-- `commandcode/deepseek/deepseek-v4.1-flash:low`
-- `commandcode/deepseek/deepseek-v4.1-flash:high`
-- `commandcode/moonshotai/Kimi-K3.1-Pro`
-- `commandcode/minimax/minimax-m4`
-- `commandcode/subquadratic/subq-savant-1.5`
+- `provider/model-id`
+- `provider/model-id:low`
+- `provider/model-id:high`
 
-OpenCode uses the same `provider/model-id` form, for example `commandcode/deepseek/deepseek-v4.1-flash`.
+OpenCode uses the same `provider/model-id` form. Actual machine-specific selectors live in `~/.config/chezmoi/chezmoi.toml`, not in this document.
 
 ### Blank Values and the `unset` Sentinel
 
@@ -164,15 +162,15 @@ Managed OMP paths:
 
 ### OMP Role Pool and Model Cycling
 
-OMP `modelRoles` contains lowercase role aliases plus a title-case user-facing pool. Current mappings generated from the configuration:
+OMP `modelRoles` contains lowercase role aliases plus a title-case user-facing pool. Actual models come from the chezmoi `omp_model_*` answers (see [Configuration Keys](#configuration-keys)):
 
-| Pool role | Alias | Configured model |
+| Pool role | Alias | Configured by |
 | --- | --- | --- |
-| `Standard` | `default` | `commandcode/deepseek/deepseek-v4.1-flash:high` (`omp_model_default`) |
-| `Heavy` | `slow` | `commandcode/moonshotai/Kimi-K3.1-Pro` (`omp_model_slow`) |
-| `Light` | `smol` | `commandcode/deepseek/deepseek-v4.1-flash:low` (`omp_model_smol`) |
-| `Design` | — | `commandcode/minimax/minimax-m4` (`omp_model_design`) |
-| `Review` | — | `commandcode/subquadratic/subq-savant-1.5` (`omp_model_review`) |
+| `Standard` | `default` | `omp_model_default` |
+| `Heavy` | `slow` | `omp_model_slow` |
+| `Light` | `smol` | `omp_model_smol` |
+| `Design` | — | `omp_model_design` |
+| `Review` | — | `omp_model_review` |
 
 `cycleOrder` is `[Light, Standard, Heavy, Design, Review]`. `Ctrl+P` cycles the configured role models in that order and changes only the current session model.
 
@@ -216,9 +214,9 @@ Do **not** run `chezmoi add ~/.omp` recursively. That directory contains session
 
 ### Extensions and Provider Overrides
 
-OMP extensions live in `dot_omp/private_agent/private_extensions/` and render to `~/.omp/agent/extensions/`. They load once per process at startup. See [`docs/omp/extensions/README.md`](./docs/omp/extensions/README.md) for the documented extensions (`commandcode.ts` / `/cmd`, `yolo.ts` / `/yolo`) and persistence behavior.
+OMP extensions live in `dot_omp/private_agent/private_extensions/` and render to `~/.omp/agent/extensions/`. They load once per process at startup. See [`docs/omp/extensions/README.md`](./docs/omp/extensions/README.md) for the documented extensions and persistence behavior.
 
-`dot_omp/private_agent/private_models.yml` renders `~/.omp/agent/models.yml`. It overrides the Command Code provider routing for `zai-org/GLM-5.3` and `moonshotai/Kimi-K3.1-Pro` to use `openai-completions` (chat/completions), because OMP's bundled `/responses` route rejects them. Keep these overrides until the OMP catalog routes those model IDs correctly.
+`dot_omp/private_agent/private_models.yml` renders `~/.omp/agent/models.yml` and contains provider-specific model routing overrides. The overrides route affected model IDs to `openai-completions` (chat/completions) to work around `/responses` rejections. Check the file for the current IDs and keep the overrides until the OMP catalog routes those models correctly.
 
 ## OpenCode
 
@@ -226,7 +224,7 @@ OpenCode configuration is rendered from `dot_config/opencode/opencode.jsonc.tmpl
 
 ### Custom Providers
 
-OpenCode V2 is configured with custom **Command Code** providers (`command-code`, `command-code-non-zdr`, `command-code-free`) that aggregate the model catalog. Provider and model definitions are supplied by the `opencode-cmd-provider` plugin, alongside the `cc-safety-net` plugin; model metadata (cost, limits, capabilities, and reasoning-effort variants) comes from [models.dev](https://models.dev). The provider details — request headers, ZDR behavior, and setup — are documented in [`docs/opencode/providers/commandcode.md`](./docs/opencode/providers/commandcode.md).
+OpenCode V2 uses custom providers supplied by the `opencode-cmd-provider` plugin, alongside the `cc-safety-net` plugin. Model metadata (cost, limits, capabilities, and reasoning-effort variants) comes from [models.dev](https://models.dev). Provider details — request headers, ZDR behavior, and setup — are documented in the [OpenCode provider guide](./docs/opencode/providers/commandcode.md).
 
 ## Tmux Plugins
 
@@ -311,7 +309,7 @@ The files in `~/.local/share/chezmoi` are the source of truth; files under `~` a
 - **`chezmoi init` aborts with `jdtls_path cannot be empty`:** in manual mode the path is required; rerun `chezmoi init` and enter a path.
 - **`chezmoi apply` refuses to update a target:** the target was modified outside chezmoi; verify the change is disposable and run `chezmoi apply --force`.
 - **`omp` command not found after apply:** open a new shell or run `exec zsh`; `dot_zshrc` adds `$HOME/.bun/bin` to `PATH` and exports `BUN_INSTALL`.
-- **A Command Code model fails with an endpoint error in OMP:** provider routing lives in `dot_omp/private_agent/private_models.yml`; the `openai-completions` overrides for GLM-5.3 and Kimi-K3.1-Pro work around `/responses` rejections.
+- **A model fails with an endpoint error in OMP:** provider routing lives in `dot_omp/private_agent/private_models.yml`; overrides there route affected model IDs to `openai-completions` (chat/completions) to work around `/responses` rejections.
 - **Provider documentation location:** OpenCode provider docs live under `docs/opencode/providers/commandcode.md`.
 
 ## Updating
@@ -323,11 +321,11 @@ chezmoi update --apply     # pull latest repo + apply
 ## Documentation Index
 
 - [OMP extensions](./docs/omp/extensions/README.md)
-  - [Command Code extension (`/cmd`)](./docs/omp/extensions/commandcode.md)
+  - [OMP command extension (`/cmd`)](./docs/omp/extensions/commandcode.md)
   - [Yolo extension (`/yolo`)](./docs/omp/extensions/yolo.md)
 - [OMP Moondust theme](./docs/omp/themes/moondust.md)
 - [General Moondust theme notes](./docs/themes/moondust.md)
-- [OpenCode Command Code provider](./docs/opencode/providers/commandcode.md)
+- [OpenCode provider guide](./docs/opencode/providers/commandcode.md)
 - [OpenCode status line plugin](./docs/opencode/plugins/opencode-status-line.md)
 - [Tmux Moondust theme](./docs/tmux/themes/moondust.md)
 - [Zsh Moondust theme](./docs/zsh/themes/moondust.md)
