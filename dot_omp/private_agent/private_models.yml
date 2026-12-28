@@ -9,6 +9,10 @@
 # Kimi-K3.1-Pro is likewise routed to /responses, which rejects it with
 # "Model ... is not available on this endpoint. Call it on
 # /provider/v1/chat/completions instead." Use chat/completions for it too.
+#
+# Kimi-K3.2-Flash was added to the provider after the bundled catalog was
+# generated, so discovery reports no reasoning ladder for it. Its levels match
+# Kimi-K3.1-Pro's: low, high, max.
 providers:
   commandcode:
     modelOverrides:
@@ -16,3 +20,11 @@ providers:
         api: openai-completions
       moonshotai/Kimi-K3.1-Pro:
         api: openai-completions
+      moonshotai/Kimi-K3.2-Flash:
+        reasoning: true
+        thinking:
+          mode: effort
+          efforts:
+            - low
+            - high
+            - max
