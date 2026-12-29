@@ -44,6 +44,7 @@ let mounted = false;
 let timerInstalled = false;
 let widgetUi: ExtensionUiHost | undefined;
 let lastSignature: string | undefined;
+let visible = true;
 
 /** How often the widget samples the session for values a repaint should reflect. */
 const REFRESH_MS = 250;
@@ -290,6 +291,7 @@ function refresh(pi: ExtensionAPI): void {
 function ensure(pi: ExtensionAPI, ctx: ExtensionContext, remount = false): void {
 	if (ctx.agent.kind !== "main") return;
 	currentCtx = ctx;
+	if (!visible) return;
 	if (!timerInstalled) {
 		timerInstalled = true;
 		ctx.setInterval(() => refresh(pi), REFRESH_MS);
@@ -299,10 +301,61 @@ function ensure(pi: ExtensionAPI, ctx: ExtensionContext, remount = false): void 
 	mount(pi, ctx);
 }
 
+function hide(ctx: ExtensionContext): void {
+	visible = false;
+	mounted = false;
+	widgetUi = undefined;
+	lastSignature = undefined;
+	ctx.ui.setWidget(WIDGET_KEY, undefined);
+	ctx.ui.notify("Status line hidden", "info");
+}
+
+function show(pi: ExtensionAPI, ctx: ExtensionContext): void {
+	visible = true;
+	ensure(pi, ctx, true);
+	ctx.ui.notify("Status line shown", "info");
+}
+
+const USAGE = "Usage: /status-line [hide|show]";
+
+function argumentCompletions(prefix: string) {
+	const query = prefix.trim().toLowerCase();
+	const options = [
+		{ value: "hide", label: "hide", description: "hide the status line" },
+		{ value: "show", label: "show", description: "show the status line" },
+	];
+	const matches = options.filter(option => option.value.startsWith(query));
+	return matches.length > 0 ? matches : null;
+}
+
 export default function statusLine(pi: ExtensionAPI): void {
 	pi.on("session_start", (_event, ctx) => ensure(pi, ctx));
 	// Extension widgets are scoped to a conversation (omp 19.4.10): a new or resumed
 	// conversation clears them, so register the footer again on the incoming switch.
 	pi.on("session_switch", (_event, ctx) => ensure(pi, ctx, true));
 	pi.on("turn_end", (_event, ctx) => ensure(pi, ctx));
+
+	pi.registerCommand("status-line", {
+		description: "show or hide the status line",
+		getArgumentCompletions: argumentCompletions,
+		handler: (args, ctx) => {
+			const argument = args.trim().toLowerCase();
+			switch (argument) {
+				case "":
+					if (visible) hide(ctx);
+					else show(pi, ctx);
+					return;
+				case "hide":
+				case "off":
+					hide(ctx);
+					return;
+				case "show":
+				case "on":
+					show(pi, ctx);
+					return;
+				default:
+					ctx.ui.notify(USAGE, "warning");
+			}
+		},
+	});
 }
