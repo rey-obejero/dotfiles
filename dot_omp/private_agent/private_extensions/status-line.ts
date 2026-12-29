@@ -21,7 +21,7 @@
  */
 import type { ExtensionAPI, ExtensionContext, ExtensionUiHost } from "@oh-my-pi/pi-coding-agent";
 
-const WIDGET_KEY = "dsh-statusline";
+const WIDGET_KEY = "status-line";
 const SEP = " · ";
 const RESET = "\x1b[0m";
 
@@ -299,7 +299,7 @@ function ensure(pi: ExtensionAPI, ctx: ExtensionContext, remount = false): void 
 	mount(pi, ctx);
 }
 
-export default function dshStatusline(pi: ExtensionAPI): void {
+export default function statusLine(pi: ExtensionAPI): void {
 	pi.on("session_start", (_event, ctx) => ensure(pi, ctx));
 	// Extension widgets are scoped to a conversation (omp 19.4.10): a new or resumed
 	// conversation clears them, so register the footer again on the incoming switch.

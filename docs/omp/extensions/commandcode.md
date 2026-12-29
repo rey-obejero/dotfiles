@@ -88,7 +88,7 @@ forwarded to them.
 
 ## Related files
 
-`dsh-statusline.ts` shows this session's token and cost statistics from the
+`status-line.ts` shows this session's token and cost statistics from the
 session manager; it does not read the account data this extension drafts from
 the Command Code API. For per-session totals use that widget's numbers; for
 account-wide billing use `/cmd usage`.

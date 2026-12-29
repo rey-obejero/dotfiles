@@ -372,7 +372,7 @@ function bar(ratio: number | undefined, style: Style): string {
 	return style.fg(tone, "█".repeat(filled)) + style.fg("muted", "░".repeat(10 - filled));
 }
 
-/** Same ladder as `dsh-statusline.ts`'s `formatTokens`; duplicated deliberately. */
+/** Same ladder as `status-line.ts`'s `formatTokens`; duplicated deliberately. */
 function tokens(value: number | undefined): string {
 	if (value === undefined) return "—";
 	const rounded = Math.max(0, Math.round(value));

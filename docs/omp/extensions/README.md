@@ -11,8 +11,8 @@ file's default export is a factory that receives the extension API.
 | `commandcode.ts` | `/cmd` | Per-session zero-data-retention headers; billing-period account usage |
 | `yolo.ts` | `/yolo` | Runtime-only approval mode override |
 
-The remaining extensions (`dsh-statusline.ts`, `notifications.ts`,
-`rewrite.ts`, `startup-tip.ts`) are not documented here.
+The remaining extensions (`notifications.ts`, `rewrite.ts`, `startup-tip.ts`)
+are not documented here.
 
 ## Keybindings
 
