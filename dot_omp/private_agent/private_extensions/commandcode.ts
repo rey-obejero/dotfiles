@@ -17,7 +17,7 @@
  *
  * `/cmd` is the single Command Code command:
  *
- *   /cmd usage           fullscreen account view: 5-hour, weekly and monthly
+ *   /cmd usage           transcript account view: 5-hour, weekly and monthly
  *                        limits, balance and period, then the billing period's
  *                        requests, tokens and spend
  *   /cmd zdr on|off      change this session's ZDR choice
@@ -26,18 +26,16 @@
  * `usage` reads the account's `/alpha/*` routes with the stored Command Code
  * key and reports the account's billing period, not this session's tokens.
  */
-import type { ExtensionAPI, ExtensionContext, ExtensionTheme } from "@oh-my-pi/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { decodeKey } from "@oh-my-pi/pi-tui/driver/input/keys";
-import { padTo, truncate, visibleWidth } from "@oh-my-pi/pi-tui/text/width";
-import { formatDuration } from "@oh-my-pi/pi-utils";
 
 
 const HEADER = "x-cmd-zdr";
 const HOST = "commandcode.ai";
 const WRAPPER = Symbol.for("omp.commandcode-zdr.fetch");
+const USAGE_MESSAGE_TYPE = "Command Code usage";
 
 const API_ORIGIN = "https://api.commandcode.ai";
 const FETCH_TIMEOUT_MS = 20_000;
@@ -340,7 +338,7 @@ async function loadDashboard(ctx: ExtensionContext): Promise<Dashboard | undefin
 
 // ─── Rendering ──────────────────────────────────────────────────────────────
 
-/** The slice of `Theme` the rendering helpers need; the `custom` factory passes its `theme` in. */
+/** Plain rendering style for the transcript message's formatted rows. */
 type Style = { fg(color: "muted" | "success" | "warning" | "error", text: string): string };
 
 const PLAIN_STYLE: Style = { fg: (_color, text) => text };
@@ -405,119 +403,6 @@ function row(label: string, barText: string, detail: string, style: Style): stri
 	return `${style.fg("muted", label.padEnd(8))}${barText}  ${detail}`;
 }
 
-function frameTop(width: number, title: string, theme: ExtensionTheme): string {
-	const box = theme.symbols.box;
-	const inner = Math.max(0, width - 2);
-	if (width < 4) return truncate(box.topLeft + box.horizontal.repeat(inner) + box.topRight, Math.max(0, width));
-	const shown = truncate(` ${title} `, Math.max(0, inner - 2));
-	const fill = Math.max(0, inner - 1 - visibleWidth(shown));
-	return (
-		theme.fg("border", box.topLeft + box.horizontal) +
-		theme.bold(theme.fg("accent", shown)) +
-		theme.fg("border", box.horizontal.repeat(fill) + box.topRight)
-	);
-}
-
-function frameRow(content: string, width: number, theme: ExtensionTheme): string {
-	if (width < 4) return truncate(content, Math.max(0, width));
-	const box = theme.symbols.box;
-	const inner = width - 4;
-	return `${theme.fg("border", box.vertical)} ${padTo(truncate(content, inner), inner)} ${theme.fg("border", box.vertical)}`;
-}
-
-const KEY_CONTEXT = { kitty: false, backspaceIsCtrl: false } as const;
-
-/**
- * Fullscreen account panel, matching the built-in `/usage` dashboard: the
- * overlay borrows the alternate screen (`fullscreen: true`), so the transcript
- * is untouched and not scrollable behind it. The panel paints the full pane —
- * header (snapshot age), a fixed-size scroll region, a rule, the hint footer —
- * with content pinned to the top of its region.
- */
-async function fullscreenAccountView(
-	ctx: ExtensionContext,
-	title: string,
-	build: (style: Style) => string[],
-): Promise<void> {
-	if (!ctx.hasUI) {
-		ctx.ui.notify([title, ...build(PLAIN_STYLE)].join("\n"), "info");
-		return;
-	}
-
-	await ctx.ui.custom<void>(
-		(ui, theme, keybindings, done) => {
-			const source: string[] = [...build(theme)];
-			let scroll = 0;
-			// Freshness baseline is when the data was fetched, not when the
-			// panel opened — same anchor the built-in dashboard uses.
-			let renderAt = memo?.at;
-			const contentRows = (): number => Math.max(1, ui.size().rows - 5);
-			const clampScroll = (): void => {
-				scroll = Math.max(0, Math.min(scroll, Math.max(0, source.length - contentRows())));
-			};
-
-			return {
-				render: (width: number) => {
-					// Fixed chrome: top border, header, content…, divider, hint,
-					// bottom border — five rows of frame around the body.
-					clampScroll();
-					const height = contentRows();
-					const body = source.slice(scroll, scroll + height);
-					while (body.length < height) body.push("");
-					const header =
-						renderAt === undefined
-							? ""
-							: theme.fg("muted", `checked ${formatDuration(Math.max(0, Date.now() - renderAt))} ago`);
-					const hints = [
-						ui.size().rows > 18 && source.length > height ? "↑/↓/pgup/pgdn scroll · " : "",
-						"r refresh · ",
-						"esc / q close",
-					].join("");
-					const box = theme.symbols.box;
-					return [
-						frameTop(width, title, theme),
-						frameRow(header, width, theme),
-						...body.map(line => frameRow(line, width, theme)),
-						theme.fg("border", box.teeRight + box.horizontal.repeat(Math.max(0, width - 2)) + box.teeLeft),
-						frameRow(theme.fg("muted", hints), width, theme),
-						theme.fg("border", box.bottomLeft + box.horizontal.repeat(Math.max(0, width - 2)) + box.bottomRight),
-					];
-				},
-				handleInput: (data: string) => {
-					const key = decodeKey(data, KEY_CONTEXT);
-					if (key === null) return;
-					if (keybindings.matches(key, "tui.select.cancel") || key.id === "q" || key.id === "enter") {
-						done(undefined);
-						return;
-					}
-					if (key.id === "r") {
-						// Kick off a refetch; the rows repaint with the new snapshot
-						// age from the memo.
-						void loadDashboard(ctx).then(fresh => {
-							if (fresh === undefined) return;
-							source.length = 0;
-							source.push(...build(theme));
-							renderAt = memo?.at;
-							clampScroll();
-							ui.requestRender();
-						});
-						return;
-					}
-					const height = contentRows();
-					const before = scroll;
-					if (keybindings.matches(key, "tui.select.up")) scroll -= 1;
-					else if (keybindings.matches(key, "tui.select.down")) scroll += 1;
-					else if (keybindings.matches(key, "tui.select.pageUp")) scroll -= height;
-					else if (keybindings.matches(key, "tui.select.pageDown")) scroll += height;
-					clampScroll();
-					if (scroll !== before) ui.requestRender();
-				},
-			};
-		},
-		{ overlay: true, fullscreen: true },
-	);
-}
-
 function windowLine(label: string, limit: WindowLimit | undefined, style: Style): string | undefined {
 	const cap = limit?.cap;
 	if (limit === undefined || cap === undefined || cap <= 0) return undefined;
@@ -527,11 +412,11 @@ function windowLine(label: string, limit: WindowLimit | undefined, style: Style)
 	return row(label, bar(used / cap, style), limit.exceeded ? `${detail}${SEP}EXCEEDED` : detail, style);
 }
 
-async function showAccountView(ctx: ExtensionContext): Promise<void> {
+async function showAccountView(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
 	const data = await loadDashboard(ctx);
 	if (data === undefined) return;
 
-	await fullscreenAccountView(ctx, "Command Code usage", style => {
+	const build = (style: Style): string[] => {
 		const lines: string[] = [];
 		const failures = new Map(data.errors.map(error => [error.endpoint, error.message]));
 		const { credits, subscription, usage } = data;
@@ -642,6 +527,18 @@ async function showAccountView(ctx: ExtensionContext): Promise<void> {
 			lines.push(style.fg("muted", `${endpoint.padEnd(8)}  unavailable (${message})`));
 		}
 		return lines;
+	};
+
+	const content = build(PLAIN_STYLE).join("\n");
+	if (!ctx.hasUI) {
+		ctx.ui.notify([USAGE_MESSAGE_TYPE, content].join("\n"), "info");
+		return;
+	}
+	pi.sendMessage({
+		customType: USAGE_MESSAGE_TYPE,
+		content,
+		display: true,
+		excludeFromContext: true,
 	});
 }
 
@@ -746,7 +643,7 @@ export default function commandcode(pi: ExtensionAPI): void {
 					return;
 				case "usage":
 				case "quota":
-					await showAccountView(ctx);
+					await showAccountView(pi, ctx);
 					return;
 				default:
 					ctx.ui.notify(USAGE, "info");
