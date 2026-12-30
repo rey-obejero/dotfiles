@@ -60,8 +60,8 @@ accounts see no 5h/7d rows at all, and a failed endpoint contributes a line like
 
 `quota` is accepted as an alias for `usage`. The snapshot is memoized for 30
 seconds, so `/cmd usage` immediately after `/cmd quota` costs one round trip.
-Re-run `/cmd usage` to refetch; the message's closing `as of …` line carries
-the snapshot time.
+Re-run `/cmd usage` to refetch; the sheet's muted footer and the plain
+content's `as of …` line carry the snapshot time.
 
 The rows are posted as a `Command Code usage` custom message: `display: true`
 renders it in the transcript and `excludeFromContext: true` keeps it out of
@@ -69,13 +69,16 @@ model context, so it never starts or extends a turn. It scrolls with the chat
 and needs no key to dismiss, so the composer and virtual keyboard stay
 available.
 
-In the terminal the message's registered renderer draws the rows from the
-snapshot in `details` with the active theme: muted labels, theme text for
-values, and success/warning/error tones on percentages. `content` carries the
-same rows as compact plain text (`5h 50% 1.00/2.00 cr · resets in 59m`,
-`bal 6.00 cr · monthly 1.00 · purchased 2.00 · free 3.00`) for Tern, exports,
-and the non-UI `ctx.ui.notify` fallback; there is no column padding or bar
-gutter.
+In the terminal the message's registered renderer draws the snapshot in
+`details` as a boxed sheet matching the `/btw` view: a rounded border in
+`border`, the bold accent `Command Code usage` title on the top edge, one cell
+of padding inside, the account rows with muted labels, theme text values and
+success/warning/error tones on percentages, and a muted footer
+`as of … · /cmd usage to refresh`, all wrapped to the terminal width. `content`
+carries the same rows as compact plain text (`5h 50% 1.00/2.00 cr · resets in 59m`,
+`bal 6.00 cr · monthly 1.00 · purchased 2.00 · free 3.00`, then `as of …`) for
+Tern, exports, and the non-UI `ctx.ui.notify` fallback; there is no column
+padding or bar gutter.
 
 ## API access
 
