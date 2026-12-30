@@ -26,11 +26,11 @@
  * `usage` reads the account's `/alpha/*` routes with the stored Command Code
  * key and reports the account's billing period, not this session's tokens.
  */
-import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, ExtensionTheme } from "@oh-my-pi/pi-coding-agent";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { wrap } from "@oh-my-pi/pi-tui/text/width";
+import { padTo, truncate, visibleWidth, wrap } from "@oh-my-pi/pi-tui/text/width";
 
 
 const HEADER = "x-cmd-zdr";
@@ -392,7 +392,7 @@ function stamp(ts: number): string {
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function accountLines(data: Dashboard, style: Style): string[] {
+function accountBody(data: Dashboard, style: Style): string[] {
 	const lines: string[] = [];
 	const failures = new Map(data.errors.map(error => [error.endpoint, error.message]));
 	const { credits, subscription, usage } = data;
@@ -495,8 +495,36 @@ function accountLines(data: Dashboard, style: Style): string[] {
 		lines.push("");
 		lines.push(muted(`${endpoint} unavailable (${message})`));
 	}
-	lines.push(muted(`as of ${stamp(data.fetchedAt)}`));
 	return lines;
+}
+
+function accountLines(data: Dashboard, style: Style): string[] {
+	return [...accountBody(data, style), style.fg("muted", `as of ${stamp(data.fetchedAt)}`)];
+}
+
+/** Boxed sheet matching the `/btw` view, inset one cell like transcript nodes (rows canvases are flush-left). */
+function accountBoxRows(data: Dashboard, theme: ExtensionTheme, width: number): string[] {
+	const inset = width > 4 ? 1 : 0;
+	const boxWidth = Math.max(1, width - inset);
+	if (boxWidth < 10) {
+		return accountLines(data, theme).flatMap(line => wrap(line, boxWidth)).map(line => (inset ? ` ${line}` : line));
+	}
+	const glyphs = theme.symbols.box;
+	const edge = (text: string): string => theme.fg("border", text);
+	const inner = Math.max(1, boxWidth - 4);
+	const body = accountBody(data, theme).flatMap(line => wrap(line, inner));
+	const content = ["", ...body, ""];
+	const footer = theme.fg("muted", `as of ${stamp(data.fetchedAt)}${SEP}/cmd usage to refresh`);
+	content.push(...wrap(footer, inner));
+	const title = truncate(` Command Code usage `, inner, theme.symbols.ellipsis);
+	const fill = Math.max(0, boxWidth - 3 - visibleWidth(title));
+	const pad = " ".repeat(inset);
+	const rows = [
+		`${pad}${edge(`${glyphs.topLeft}${glyphs.horizontal}`)}${theme.style("strong", theme.fg("accent", title))}${edge(`${glyphs.horizontal.repeat(fill)}${glyphs.topRight}`)}`,
+	];
+	for (const row of content) rows.push(`${pad}${edge(glyphs.vertical)} ${padTo(truncate(row, inner, ""), inner)} ${edge(glyphs.vertical)}`);
+	rows.push(`${pad}${edge(`${glyphs.bottomLeft}${glyphs.horizontal.repeat(Math.max(0, boxWidth - 2))}${glyphs.bottomRight}`)}`);
+	return rows;
 }
 
 async function showAccountView(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
@@ -585,7 +613,7 @@ export default function commandcode(pi: ExtensionAPI): void {
 		const data = message.details;
 		if (data === undefined) return undefined;
 		return {
-			render: width => accountLines(data, theme).flatMap(line => wrap(line, width)),
+			render: width => accountBoxRows(data, theme, width),
 		};
 	});
 
