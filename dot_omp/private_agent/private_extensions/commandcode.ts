@@ -30,6 +30,7 @@ import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { wrap } from "@oh-my-pi/pi-tui/text/width";
 
 
 const HEADER = "x-cmd-zdr";
@@ -338,8 +339,8 @@ async function loadDashboard(ctx: ExtensionContext): Promise<Dashboard | undefin
 
 // ─── Rendering ──────────────────────────────────────────────────────────────
 
-/** Plain rendering style for the transcript message's formatted rows. */
-type Style = { fg(color: "muted" | "success" | "warning" | "error", text: string): string };
+/** Style for account rows: terminal renderer passes the theme, plain fallback drops color. */
+type Style = { fg(color: "muted" | "text" | "success" | "warning" | "error", text: string): string };
 
 const PLAIN_STYLE: Style = { fg: (_color, text) => text };
 
@@ -360,14 +361,6 @@ function planLabel(planId: string | undefined): string | undefined {
 	const normalized = planId.toLowerCase().replaceAll("_", "-");
 	const match = PLAN_LABELS.find(([prefix]) => normalized.startsWith(prefix));
 	return match ? match[1] : planId;
-}
-
-function bar(ratio: number | undefined, style: Style): string {
-	if (ratio === undefined) return style.fg("muted", "░".repeat(10));
-	const bounded = Math.min(1, Math.max(0, ratio));
-	const filled = Math.round(bounded * 10);
-	const tone = bounded >= 0.9 ? "error" : bounded >= 0.75 ? "warning" : "success";
-	return style.fg(tone, "█".repeat(filled)) + style.fg("muted", "░".repeat(10 - filled));
 }
 
 /** Same ladder as `status-line.ts`'s `formatTokens`; duplicated deliberately. */
@@ -399,137 +392,118 @@ function stamp(ts: number): string {
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function row(label: string, barText: string, detail: string, style: Style): string {
-	return `${style.fg("muted", label.padEnd(8))}${barText}  ${detail}`;
-}
+function accountLines(data: Dashboard, style: Style): string[] {
+	const lines: string[] = [];
+	const failures = new Map(data.errors.map(error => [error.endpoint, error.message]));
+	const { credits, subscription, usage } = data;
+	const muted = (text: string): string => style.fg("muted", text);
+	const value = (text: string): string => style.fg("text", text);
+	const sep = muted(SEP);
 
-function windowLine(label: string, limit: WindowLimit | undefined, style: Style): string | undefined {
-	const cap = limit?.cap;
-	if (limit === undefined || cap === undefined || cap <= 0) return undefined;
-	const used = limit.used ?? 0;
-	const percent = Math.round((used / cap) * 100);
-	const detail = `${`${percent}%`.padEnd(5)}${used.toFixed(2)}/${cap.toFixed(2)} cr  resets in ${until(limit.resetAt)}`;
-	return row(label, bar(used / cap, style), limit.exceeded ? `${detail}${SEP}EXCEEDED` : detail, style);
+	const subtitle = [
+		planLabel(subscription?.planId ?? credits?.planId),
+		subscription?.status,
+		data.whoami?.email,
+	]
+		.filter(part => part !== undefined)
+		.join(SEP);
+	if (subtitle) lines.push(muted(subtitle));
+
+	const windowRow = (label: string, limit: WindowLimit | undefined): string | undefined => {
+		const cap = limit?.cap;
+		if (limit === undefined || cap === undefined || cap <= 0) return undefined;
+		const used = limit.used ?? 0;
+		const ratio = used / cap;
+		const tone: "success" | "warning" | "error" = ratio >= 0.9 ? "error" : ratio >= 0.75 ? "warning" : "success";
+		const head = `${muted(`${label} `)}${style.fg(tone, `${Math.round(ratio * 100)}%`)} ${value(`${used.toFixed(2)}/${cap.toFixed(2)} cr`)}`;
+		const tail = `${sep}${muted(`resets in ${until(limit.resetAt)}`)}`;
+		return limit.exceeded ? `${head}${sep}${style.fg("error", "EXCEEDED")}${tail}` : `${head}${tail}`;
+	};
+
+	const windows = [
+		windowRow("5h", credits?.fiveHour),
+		windowRow("7d", credits?.weekly),
+	];
+	// Neither omp nor the API exposes a monthly window object: derive it the
+	// way Command Code's Studio Usage page does — billed ÷ (billed + remaining).
+	const remaining = (credits?.monthly ?? 0) + (credits?.purchased ?? 0) + (credits?.free ?? 0);
+	const billed = usage?.credits;
+	if (credits !== undefined && billed !== undefined && billed > 0) {
+		const cap = billed + remaining;
+		const ratio = billed / cap;
+		const tone: "success" | "warning" | "error" = ratio >= 0.9 ? "error" : ratio >= 0.75 ? "warning" : "success";
+		const reset =
+			subscription?.periodEnd === undefined ? "no reset time" : SHORT_DATE.format(subscription.periodEnd);
+		windows.push(
+			`${muted("month ")}${style.fg(tone, `${Math.round(ratio * 100)}%`)} ${value(`${billed.toFixed(2)}/${cap.toFixed(2)} cr`)}${sep}${muted(`resets ${reset}`)}`,
+		);
+	}
+	for (const line of windows) if (line !== undefined) lines.push(line);
+
+	if (credits !== undefined) {
+		lines.push(
+			`${muted("bal ")}${value(`${remaining.toFixed(2)} cr`)}${sep}${muted(`monthly ${(credits.monthly ?? 0).toFixed(2)} · purchased ${(credits.purchased ?? 0).toFixed(2)} · free ${(credits.free ?? 0).toFixed(2)}`)}`,
+		);
+	}
+
+	if (subscription?.periodStart !== undefined && subscription.periodEnd !== undefined) {
+		const left = Math.max(0, Math.ceil((subscription.periodEnd - Date.now()) / 86_400_000));
+		const tail = subscription.cancelAtPeriodEnd ? `${SEP}cancels at period end` : "";
+		lines.push(
+			`${muted("period ")}${value(`${SHORT_DATE.format(subscription.periodStart)} → ${SHORT_DATE.format(subscription.periodEnd)}`)}${sep}${muted(`${left}d left${tail}`)}`,
+		);
+	}
+
+	if (lines.length > 0) lines.push("");
+	const usageError = failures.get("usage");
+	if (usageError !== undefined) {
+		lines.push(muted(`usage unavailable (${usageError})`));
+	} else if (usage !== undefined) {
+		const total = usage.totalCount;
+		if (total !== undefined) {
+			const parts: string[] = [];
+			if (usage.completedCount !== undefined) parts.push(`${NUMBER.format(usage.completedCount)} ok`);
+			if (usage.failedCount !== undefined) parts.push(`${NUMBER.format(usage.failedCount)} failed`);
+			if (usage.successRate !== undefined) {
+				const percent = usage.successRate > 1 ? usage.successRate : usage.successRate * 100;
+				parts.push(`${percent.toFixed(1)}% success`);
+			}
+			lines.push(
+				`${muted("requests ")}${value(NUMBER.format(total))}${parts.length > 0 ? `${sep}${muted(parts.join(SEP))}` : ""}`,
+			);
+		}
+
+		if (usage.tokensIn !== undefined || usage.tokensOut !== undefined) {
+			lines.push(`${muted("tokens ")}${value(`${tokens(usage.tokensIn)} in${SEP}${tokens(usage.tokensOut)} out`)}`);
+		}
+
+		if (usage.credits !== undefined) {
+			const average =
+				usage.averageCost === undefined
+					? undefined
+					: `avg ${usage.averageCost < 0.01 ? usage.averageCost.toFixed(4) : usage.averageCost.toFixed(2)} cr/request`;
+			lines.push(
+				`${muted("spend ")}${value(`${usage.credits.toFixed(2)} cr`)}${average === undefined ? "" : `${sep}${muted(average)}`}`,
+			);
+		}
+
+		if (usage.periodBasis !== undefined) lines.push(`${muted("basis ")}${value(usage.periodBasis)}`);
+	}
+
+	for (const [endpoint, message] of failures) {
+		if (endpoint === "usage") continue;
+		lines.push("");
+		lines.push(muted(`${endpoint} unavailable (${message})`));
+	}
+	lines.push(muted(`as of ${stamp(data.fetchedAt)}`));
+	return lines;
 }
 
 async function showAccountView(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
 	const data = await loadDashboard(ctx);
 	if (data === undefined) return;
 
-	const build = (style: Style): string[] => {
-		const lines: string[] = [];
-		const failures = new Map(data.errors.map(error => [error.endpoint, error.message]));
-		const { credits, subscription, usage } = data;
-
-		const subtitle = [
-			planLabel(subscription?.planId ?? credits?.planId),
-			subscription?.status,
-			data.whoami?.email,
-		]
-			.filter(part => part !== undefined)
-			.join(SEP);
-		if (subtitle) lines.push(style.fg("muted", subtitle));
-
-		const windows = [
-			windowLine("5h", credits?.fiveHour, style),
-			windowLine("7d", credits?.weekly, style),
-		];
-		// Neither omp nor the API exposes a monthly window object: derive it the
-		// way Command Code's Studio Usage page does — billed ÷ (billed + remaining).
-		const remaining = (credits?.monthly ?? 0) + (credits?.purchased ?? 0) + (credits?.free ?? 0);
-		const billed = usage?.credits;
-		if (credits !== undefined && billed !== undefined && billed > 0) {
-			const cap = billed + remaining;
-			const percent = Math.round((billed / cap) * 100);
-			const reset =
-				subscription?.periodEnd === undefined
-					? "no reset time"
-					: SHORT_DATE.format(subscription.periodEnd);
-			windows.push(
-				row(
-					"month",
-					bar(billed / cap, style),
-					`${`${percent}%`.padEnd(5)}${billed.toFixed(2)}/${cap.toFixed(2)} cr  resets ${reset}`,
-					style,
-				),
-			);
-		}
-		for (const line of windows) if (line !== undefined) lines.push(line);
-
-		if (credits !== undefined) {
-			lines.push(
-				row(
-					"bal",
-					"",
-					`${remaining.toFixed(2)} cr (monthly ${(credits.monthly ?? 0).toFixed(2)} · purchased ${(credits.purchased ?? 0).toFixed(2)} · free ${(credits.free ?? 0).toFixed(2)})`,
-					style,
-				),
-			);
-		}
-
-		if (subscription?.periodStart !== undefined && subscription.periodEnd !== undefined) {
-			const left = Math.max(0, Math.ceil((subscription.periodEnd - Date.now()) / 86_400_000));
-			const tail = subscription.cancelAtPeriodEnd ? `${SEP}cancels at period end` : "";
-			lines.push(
-				row(
-					"period",
-					"",
-					`${SHORT_DATE.format(subscription.periodStart)} → ${SHORT_DATE.format(subscription.periodEnd)}${SEP}${left}d left${tail}`,
-					style,
-				),
-			);
-		}
-
-		if (lines.length > 0) lines.push("");
-		lines.push(style.fg("muted", `current billing period${SEP}as of ${stamp(data.fetchedAt)}`));
-
-		const usageError = failures.get("usage");
-		if (usageError !== undefined) {
-			lines.push(style.fg("muted", `${"usage".padEnd(8)}  unavailable (${usageError})`));
-		} else if (usage !== undefined) {
-			const total = usage.totalCount;
-			if (total !== undefined) {
-				const parts: string[] = [];
-				if (usage.completedCount !== undefined) parts.push(`${NUMBER.format(usage.completedCount)} ok`);
-				if (usage.failedCount !== undefined) parts.push(`${NUMBER.format(usage.failedCount)} failed`);
-				if (usage.successRate !== undefined) {
-					const percent = usage.successRate > 1 ? usage.successRate : usage.successRate * 100;
-					parts.push(`${percent.toFixed(1)}% success`);
-				}
-				lines.push(
-					row(
-						"requests",
-						"",
-						parts.length > 0 ? `${NUMBER.format(total)}  (${parts.join(SEP)})` : NUMBER.format(total),
-						style,
-					),
-				);
-			}
-
-			if (usage.tokensIn !== undefined || usage.tokensOut !== undefined) {
-				lines.push(row("tokens", "", `${tokens(usage.tokensIn)} in${SEP}${tokens(usage.tokensOut)} out`, style));
-			}
-
-			if (usage.credits !== undefined) {
-				const average =
-					usage.averageCost === undefined
-						? ""
-						: `${SEP}avg ${usage.averageCost < 0.01 ? usage.averageCost.toFixed(4) : usage.averageCost.toFixed(2)} cr/request`;
-				lines.push(row("spend", "", `${usage.credits.toFixed(2)} cr${average}`, style));
-			}
-
-			if (usage.periodBasis !== undefined) lines.push(row("basis", "", usage.periodBasis, style));
-		}
-
-		for (const [endpoint, message] of failures) {
-			if (endpoint === "usage") continue;
-			lines.push("");
-			lines.push(style.fg("muted", `${endpoint.padEnd(8)}  unavailable (${message})`));
-		}
-		return lines;
-	};
-
-	const content = build(PLAIN_STYLE).join("\n");
+	const content = accountLines(data, PLAIN_STYLE).join("\n");
 	if (!ctx.hasUI) {
 		ctx.ui.notify([USAGE_MESSAGE_TYPE, content].join("\n"), "info");
 		return;
@@ -537,6 +511,7 @@ async function showAccountView(pi: ExtensionAPI, ctx: ExtensionContext): Promise
 	pi.sendMessage({
 		customType: USAGE_MESSAGE_TYPE,
 		content,
+		details: data,
 		display: true,
 		excludeFromContext: true,
 	});
@@ -606,6 +581,13 @@ function handleZdr(argument: string, ctx: ExtensionContext): void {
 
 export default function commandcode(pi: ExtensionAPI): void {
 	installFetchWrapper();
+	pi.registerMessageRenderer<Dashboard>(USAGE_MESSAGE_TYPE, (message, _options, theme) => {
+		const data = message.details;
+		if (data === undefined) return undefined;
+		return {
+			render: width => accountLines(data, theme).flatMap(line => wrap(line, width)),
+		};
+	});
 
 	pi.on("session_start", (_event, ctx) => {
 		activate(ctx);
