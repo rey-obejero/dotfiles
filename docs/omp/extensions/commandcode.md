@@ -56,18 +56,26 @@ Transcript message showing, top to bottom:
 
 Rows whose source data is absent are omitted, not shown as zero — pay-as-you-go
 accounts see no 5h/7d rows at all, and a failed endpoint contributes a line like
-`credits  unavailable (key rejected (HTTP 401))` instead of zeroing the bars.
+`credits unavailable (key rejected (HTTP 401))` instead of zeroing the numbers.
 
 `quota` is accepted as an alias for `usage`. The snapshot is memoized for 30
 seconds, so `/cmd usage` immediately after `/cmd quota` costs one round trip.
-Re-run `/cmd usage` to refetch; the message's `as of …` line carries the
-snapshot time.
+Re-run `/cmd usage` to refetch; the message's closing `as of …` line carries
+the snapshot time.
 
 The rows are posted as a `Command Code usage` custom message: `display: true`
 renders it in the transcript and `excludeFromContext: true` keeps it out of
 model context, so it never starts or extends a turn. It scrolls with the chat
 and needs no key to dismiss, so the composer and virtual keyboard stay
-available. In non-UI modes, the same rows go through `ctx.ui.notify`.
+available.
+
+In the terminal the message's registered renderer draws the rows from the
+snapshot in `details` with the active theme: muted labels, theme text for
+values, and success/warning/error tones on percentages. `content` carries the
+same rows as compact plain text (`5h 50% 1.00/2.00 cr · resets in 59m`,
+`bal 6.00 cr · monthly 1.00 · purchased 2.00 · free 3.00`) for Tern, exports,
+and the non-UI `ctx.ui.notify` fallback; there is no column padding or bar
+gutter.
 
 ## API access
 
