@@ -339,13 +339,15 @@ async function loadDashboard(ctx: ExtensionContext): Promise<Dashboard | undefin
 
 // ─── Rendering ──────────────────────────────────────────────────────────────
 
-/** Style for account rows: terminal renderer passes the theme and bar meters, plain fallback drops color. */
+/** Style for account rows: terminal renderer passes the theme, plain fallback drops color. */
 type Style = {
 	fg(color: "muted" | "text" | "success" | "warning" | "error", text: string): string;
-	bars?: boolean;
 };
 
 const PLAIN_STYLE: Style = { fg: (_color, text) => text };
+const SHEET_BAR_MAX = 12;
+const SHEET_BAR_MIN = 4;
+const PCT_WIDTH = 5;
 
 const PLAN_LABELS: readonly (readonly [string, string])[] = [
 	["individual-provider", "provider"],
@@ -395,10 +397,64 @@ function stamp(ts: number): string {
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function bar(ratio: number, style: Style, tone: "success" | "warning" | "error"): string {
+function bar(
+	ratio: number,
+	width: number,
+	style: Style,
+	tone: "success" | "warning" | "error",
+): string {
 	const bounded = Math.min(1, Math.max(0, ratio));
-	const filled = Math.round(bounded * 8);
-	return style.fg(tone, "█".repeat(filled)) + style.fg("muted", "░".repeat(8 - filled));
+	const filled = Math.round(bounded * width);
+	return style.fg(tone, "█".repeat(filled)) + style.fg("muted", "░".repeat(width - filled));
+}
+
+type AccountWindow = {
+	short: string;
+	label: string;
+	used: number;
+	cap: number;
+	reset: string;
+	plainReset: string;
+	exceeded: boolean;
+};
+
+function accountWindows(data: Dashboard): AccountWindow[] {
+	const windows: AccountWindow[] = [];
+	const { credits, subscription, usage } = data;
+	const pushLimit = (short: string, label: string, limit: WindowLimit | undefined): void => {
+		const cap = limit?.cap;
+		if (limit === undefined || cap === undefined || cap <= 0) return;
+		const duration = until(limit.resetAt);
+		windows.push({
+			short,
+			label,
+			used: limit.used ?? 0,
+			cap,
+			reset: duration,
+			plainReset: `resets in ${duration}`,
+			exceeded: limit.exceeded === true,
+		});
+	};
+	pushLimit("5h", "5-hour limit", credits?.fiveHour);
+	pushLimit("7d", "Weekly limit", credits?.weekly);
+	// Neither omp nor the API exposes a monthly window object: derive it the
+	// way Command Code's Studio Usage page does — billed ÷ (billed + remaining).
+	const remaining = (credits?.monthly ?? 0) + (credits?.purchased ?? 0) + (credits?.free ?? 0);
+	const billed = usage?.credits;
+	if (credits !== undefined && billed !== undefined && billed > 0) {
+		const reset =
+			subscription?.periodEnd === undefined ? "no reset time" : SHORT_DATE.format(subscription.periodEnd);
+		windows.push({
+			short: "month",
+			label: "Monthly limit",
+			used: billed,
+			cap: billed + remaining,
+			reset,
+			plainReset: `resets ${reset}`,
+			exceeded: false,
+		});
+	}
+	return windows;
 }
 
 function accountBody(data: Dashboard, style: Style): string[] {
@@ -418,45 +474,17 @@ function accountBody(data: Dashboard, style: Style): string[] {
 		.join(SEP);
 	if (subtitle) lines.push(muted(subtitle));
 
-	const windowRow = (label: string, used: number, cap: number, reset: string, exceeded: boolean): string => {
-		const ratio = used / cap;
+	for (const window of accountWindows(data)) {
+		const ratio = window.used / window.cap;
 		const tone: "success" | "warning" | "error" = ratio >= 0.9 ? "error" : ratio >= 0.75 ? "warning" : "success";
 		const percent = `${Math.round(ratio * 100)}%`;
-		const head =
-			style.bars === true
-				? `${muted(label.padEnd(7))} ${bar(ratio, style, tone)} ${style.fg(tone, percent.padStart(4))}  ${value(`${used.toFixed(2)}/${cap.toFixed(2)} cr`)}`
-				: `${muted(`${label} `)}${style.fg(tone, percent)} ${value(`${used.toFixed(2)}/${cap.toFixed(2)} cr`)}`;
-		const warning = exceeded ? `${sep}${style.fg("error", "EXCEEDED")}` : "";
-		return `${head}${warning}${sep}${muted(reset)}`;
-	};
-
-	const window = (label: string, limit: WindowLimit | undefined): string | undefined => {
-		const cap = limit?.cap;
-		if (limit === undefined || cap === undefined || cap <= 0) return undefined;
-		return windowRow(label, limit.used ?? 0, cap, `resets in ${until(limit.resetAt)}`, limit.exceeded === true);
-	};
-
-	// Neither omp nor the API exposes a monthly window object: derive it the
-	// way Command Code's Studio Usage page does — billed ÷ (billed + remaining).
-	const remaining = (credits?.monthly ?? 0) + (credits?.purchased ?? 0) + (credits?.free ?? 0);
-	const billed = usage?.credits;
-	const monthlyRow =
-		credits !== undefined && billed !== undefined && billed > 0
-			? windowRow(
-					"month",
-					billed,
-					billed + remaining,
-					subscription?.periodEnd === undefined
-						? "no reset time"
-						: `resets ${SHORT_DATE.format(subscription.periodEnd)}`,
-					false,
-				)
-			: undefined;
-
-	for (const line of [window("5h", credits?.fiveHour), window("7d", credits?.weekly), monthlyRow]) {
-		if (line !== undefined) lines.push(line);
+		const warning = window.exceeded ? `${sep}${style.fg("error", "EXCEEDED")}` : "";
+		lines.push(
+			`${muted(`${window.short} `)}${style.fg(tone, percent)} ${value(`${window.used.toFixed(2)}/${window.cap.toFixed(2)} cr`)}${warning}${sep}${muted(window.plainReset)}`,
+		);
 	}
 
+	const remaining = (credits?.monthly ?? 0) + (credits?.purchased ?? 0) + (credits?.free ?? 0);
 	if (credits !== undefined) {
 		lines.push(
 			`${muted("bal ")}${value(`${remaining.toFixed(2)} cr`)}${sep}${muted(`monthly ${(credits.monthly ?? 0).toFixed(2)} · purchased ${(credits.purchased ?? 0).toFixed(2)} · free ${(credits.free ?? 0).toFixed(2)}`)}`,
@@ -519,6 +547,118 @@ function accountLines(data: Dashboard, style: Style): string[] {
 	return [...accountBody(data, style), style.fg("muted", `as of ${stamp(data.fetchedAt)}`)];
 }
 
+/** Stacked terminal sheet body mirroring `/usage`: label lines over a shared bar/percent/amount/reset grid. */
+function accountSheetBody(data: Dashboard, style: Style, inner: number): string[] | undefined {
+	const blocks: string[][] = [];
+	const { credits, subscription, usage } = data;
+	const failures = new Map(data.errors.map(error => [error.endpoint, error.message]));
+	const muted = (text: string): string => style.fg("muted", text);
+	const value = (text: string): string => style.fg("text", text);
+	const sep = muted(SEP);
+
+	const subtitle = [
+		planLabel(subscription?.planId ?? credits?.planId),
+		subscription?.status,
+		data.whoami?.email,
+	]
+		.filter(part => part !== undefined)
+		.join(SEP);
+	if (subtitle) blocks.push([muted(subtitle)]);
+
+	const windows = accountWindows(data);
+	if (windows.length > 0) {
+		const amounts = windows.map(window => `${window.used.toFixed(2)}/${window.cap.toFixed(2)} cr`);
+		const amountWidth = Math.max(...amounts.map(amount => visibleWidth(amount)));
+		const resetWidth = Math.max(...windows.map(window => visibleWidth(window.reset)));
+		const exceededWidth = windows.some(window => window.exceeded) ? visibleWidth(`${SEP}EXCEEDED`) : 0;
+		const fixed = 2 + PCT_WIDTH + 2 + amountWidth + 2 + resetWidth + exceededWidth;
+		const barWidth = Math.min(SHEET_BAR_MAX, inner - fixed);
+		if (barWidth < SHEET_BAR_MIN) return undefined;
+
+		const windowLines: string[] = [];
+		for (const [index, window] of windows.entries()) {
+			const ratio = window.used / window.cap;
+			const tone: "success" | "warning" | "error" = ratio >= 0.9 ? "error" : ratio >= 0.75 ? "warning" : "success";
+			const percent = `${Math.round(ratio * 100)}%`;
+			const amount = amounts[index] ?? "";
+			const paddedPercent = `${" ".repeat(Math.max(0, PCT_WIDTH - visibleWidth(percent)))}${percent}`;
+			const paddedAmount = `${" ".repeat(Math.max(0, amountWidth - visibleWidth(amount)))}${value(amount)}`;
+			const paddedReset = `${" ".repeat(Math.max(0, resetWidth - visibleWidth(window.reset)))}${muted(window.reset)}`;
+			const warning = window.exceeded ? `${sep}${style.fg("error", "EXCEEDED")}` : "";
+			windowLines.push(muted(window.label));
+			windowLines.push(
+				`${bar(ratio, barWidth, style, tone)}  ${style.fg(tone, paddedPercent)}  ${paddedAmount}  ${paddedReset}${warning}`,
+			);
+		}
+		blocks.push(windowLines);
+	}
+
+	const remaining = (credits?.monthly ?? 0) + (credits?.purchased ?? 0) + (credits?.free ?? 0);
+	if (credits !== undefined) {
+		blocks.push([
+			muted("Credit balance"),
+			value(`${remaining.toFixed(2)} cr left`),
+			muted(
+				`monthly ${(credits.monthly ?? 0).toFixed(2)} · purchased ${(credits.purchased ?? 0).toFixed(2)} · free ${(credits.free ?? 0).toFixed(2)}`,
+			),
+		]);
+	}
+
+	if (subscription?.periodStart !== undefined && subscription.periodEnd !== undefined) {
+		const left = Math.max(0, Math.ceil((subscription.periodEnd - Date.now()) / 86_400_000));
+		const tail = subscription.cancelAtPeriodEnd ? `${SEP}cancels at period end` : "";
+		blocks.push([
+			muted("Billing period"),
+			`${value(`${SHORT_DATE.format(subscription.periodStart)} → ${SHORT_DATE.format(subscription.periodEnd)}`)}${sep}${muted(`${left}d left${tail}`)}`,
+		]);
+	}
+
+	const summaryLines: string[] = [];
+	const summaryError = failures.get("usage");
+	if (summaryError !== undefined) {
+		summaryLines.push(muted(`usage unavailable (${summaryError})`));
+	} else if (usage !== undefined) {
+		const rows: [string, string][] = [];
+		const total = usage.totalCount;
+		if (total !== undefined) {
+			const parts: string[] = [];
+			if (usage.completedCount !== undefined) parts.push(`${NUMBER.format(usage.completedCount)} ok`);
+			if (usage.failedCount !== undefined) parts.push(`${NUMBER.format(usage.failedCount)} failed`);
+			if (usage.successRate !== undefined) {
+				const percent = usage.successRate > 1 ? usage.successRate : usage.successRate * 100;
+				parts.push(`${percent.toFixed(1)}% success`);
+			}
+			rows.push([
+				"Requests",
+				`${value(NUMBER.format(total))}${parts.length > 0 ? `${sep}${muted(parts.join(SEP))}` : ""}`,
+			]);
+		}
+		if (usage.tokensIn !== undefined || usage.tokensOut !== undefined) {
+			rows.push(["Tokens", value(`${tokens(usage.tokensIn)} in${SEP}${tokens(usage.tokensOut)} out`)]);
+		}
+		if (usage.credits !== undefined) {
+			const average =
+				usage.averageCost === undefined
+					? undefined
+					: `avg ${usage.averageCost < 0.01 ? usage.averageCost.toFixed(4) : usage.averageCost.toFixed(2)} cr/request`;
+			rows.push([
+				"Spend",
+				`${value(`${usage.credits.toFixed(2)} cr`)}${average === undefined ? "" : `${sep}${muted(average)}`}`,
+			]);
+		}
+		if (usage.periodBasis !== undefined) rows.push(["Basis", value(usage.periodBasis)]);
+		for (const [label, text] of rows) summaryLines.push(`${muted(label.padEnd(8))}  ${text}`);
+	}
+	if (summaryLines.length > 0) blocks.push(summaryLines);
+
+	for (const [endpoint, message] of failures) {
+		if (endpoint === "usage") continue;
+		blocks.push([muted(`${endpoint} unavailable (${message})`)]);
+	}
+
+	return blocks.flatMap((block, index) => (index === 0 ? block : ["", ...block]));
+}
+
 /** Boxed sheet matching the `/btw` view, inset one cell like transcript nodes (rows canvases are flush-left). */
 function accountBoxRows(data: Dashboard, theme: ExtensionTheme, width: number): string[] {
 	const inset = width > 4 ? 1 : 0;
@@ -529,8 +669,9 @@ function accountBoxRows(data: Dashboard, theme: ExtensionTheme, width: number): 
 	const glyphs = theme.symbols.box;
 	const edge = (text: string): string => theme.fg("border", text);
 	const inner = Math.max(1, boxWidth - 4);
-	const styled: Style = { fg: (color, text) => theme.fg(color, text), bars: true };
-	const body = accountBody(data, styled).flatMap(line => wrap(line, inner));
+	const styled: Style = { fg: (color, text) => theme.fg(color, text) };
+	const sheet = accountSheetBody(data, styled, inner);
+	const body = (sheet ?? accountBody(data, styled)).flatMap(line => wrap(line, inner));
 	const content = ["", ...body, ""];
 	const footer = theme.fg("muted", `as of ${stamp(data.fetchedAt)}${SEP}/cmd usage to refresh`);
 	content.push(...wrap(footer, inner));
