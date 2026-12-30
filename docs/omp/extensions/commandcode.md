@@ -72,13 +72,14 @@ available.
 In the terminal the message's registered renderer draws the snapshot in
 `details` as a boxed sheet matching the `/btw` view: a rounded border in
 `border`, the bold accent `Command Code usage` title on the top edge, one cell
-of padding inside, the account rows with muted labels, theme text values and
+of padding inside, the account rows with muted labels, theme text values,
 success/warning/error tones on percentages, and a muted footer
-`as of … · /cmd usage to refresh`, all wrapped to the terminal width. `content`
-carries the same rows as compact plain text (`5h 50% 1.00/2.00 cr · resets in 59m`,
+`as of … · /cmd usage to refresh`, all wrapped to the terminal width. Window
+rows (`5h`, `7d`, `month`) carry an 8-cell bar meter and aligned percentage
+column in the terminal sheet; plain content carries the same rows without
+meters (`5h 50% 1.00/2.00 cr · resets in 59m`,
 `bal 6.00 cr · monthly 1.00 · purchased 2.00 · free 3.00`, then `as of …`) for
-Tern, exports, and the non-UI `ctx.ui.notify` fallback; there is no column
-padding or bar gutter.
+Tern, exports, and the non-UI `ctx.ui.notify` fallback.
 
 ## API access
 
