@@ -44,7 +44,7 @@ accepted — prints the usage line. There is no keyboard shortcut.
 
 ### `/cmd usage`
 
-Fullscreen panel showing, top to bottom:
+Transcript message showing, top to bottom:
 
 | Row group | Meaning |
 | --- | --- |
@@ -59,11 +59,15 @@ accounts see no 5h/7d rows at all, and a failed endpoint contributes a line like
 `credits  unavailable (key rejected (HTTP 401))` instead of zeroing the bars.
 
 `quota` is accepted as an alias for `usage`. The snapshot is memoized for 30
-seconds, so `/cmd usage` immediately after `/cmd quota` costs one round trip;
-`r` refetches in place and re-baselines the `checked … ago` header.
+seconds, so `/cmd usage` immediately after `/cmd quota` costs one round trip.
+Re-run `/cmd usage` to refetch; the message's `as of …` line carries the
+snapshot time.
 
-`Esc`, `q`, or `Enter` closes. Fullscreen on the alternate screen; the
-transcript underneath is untouched and not scrollable while the panel is open.
+The rows are posted as a `Command Code usage` custom message: `display: true`
+renders it in the transcript and `excludeFromContext: true` keeps it out of
+model context, so it never starts or extends a turn. It scrolls with the chat
+and needs no key to dismiss, so the composer and virtual keyboard stay
+available. In non-UI modes, the same rows go through `ctx.ui.notify`.
 
 ## API access
 
@@ -79,7 +83,7 @@ Credential resolution, in order:
 4. `~/.commandcode/auth.json` (`apiKey` field)
 
 If none resolve, the command reports the miss instead of prompting. Timeout is
-20 seconds per request; other failures surface in the panel rather than as
+20 seconds per request; other failures surface in the message rather than as
 crashes.
 
 The base URL is fixed to `https://api.commandcode.ai`. Account routes live at
